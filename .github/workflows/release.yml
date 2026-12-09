@@ -1,0 +1,72 @@
+name: Release
+# Runs when a version tag such as v0.5.0 (or v0.5.0-beta1) is pushed. Builds signed Android release files,
+# verifies the signature, writes SHA-256 checksums and publishes a GitHub Release.
+# Windows is not part of this workflow yet (the Windows browser does not exist yet).
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      # Maintainer TODO before the first release: pin these actions to reviewed commit SHAs.
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Require signing secrets
+        env:
+          DRAVIX_KEYSTORE_BASE64: ${{ secrets.DRAVIX_KEYSTORE_BASE64 }}
+          DRAVIX_KEYSTORE_PASSWORD: ${{ secrets.DRAVIX_KEYSTORE_PASSWORD }}
+          DRAVIX_KEY_ALIAS: ${{ secrets.DRAVIX_KEY_ALIAS }}
+          DRAVIX_KEY_PASSWORD: ${{ secrets.DRAVIX_KEY_PASSWORD }}
+        run: |
+          for v in DRAVIX_KEYSTORE_BASE64 DRAVIX_KEYSTORE_PASSWORD DRAVIX_KEY_ALIAS DRAVIX_KEY_PASSWORD; do
+            if [ -z "${!v}" ]; then echo "::error::Secret $v is missing. Refusing to publish an unsigned build."; exit 1; fi
+          done
+
+      - name: Decode keystore
+        env:
+          DRAVIX_KEYSTORE_BASE64: ${{ secrets.DRAVIX_KEYSTORE_BASE64 }}
+        run: echo "$DRAVIX_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/dravix-release.jks"
+
+      - name: Test and build signed APK and AAB
+        working-directory: android
+        env:
+          DRAVIX_KEYSTORE_PATH: ${{ runner.temp }}/dravix-release.jks
+          DRAVIX_KEYSTORE_PASSWORD: ${{ secrets.DRAVIX_KEYSTORE_PASSWORD }}
+          DRAVIX_KEY_ALIAS: ${{ secrets.DRAVIX_KEY_ALIAS }}
+          DRAVIX_KEY_PASSWORD: ${{ secrets.DRAVIX_KEY_PASSWORD }}
+        run: >
+          gradle :app:testDebugUnitTest :app:assembleRelease :app:bundleRelease --no-daemon
+          -Pdravix.versionName="${GITHUB_REF_NAME#v}" -Pdravix.versionCode="${GITHUB_RUN_NUMBER}"
+
+      - name: Collect files and verify the APK signature
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/*.apk "dist/DRAVIX-Browser-${GITHUB_REF_NAME}.apk"
+          cp android/app/build/outputs/bundle/release/*.aab "dist/DRAVIX-Browser-${GITHUB_REF_NAME}.aab"
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          "$APKSIGNER" verify --print-certs "dist/DRAVIX-Browser-${GITHUB_REF_NAME}.apk"
+          (cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          FLAGS=""
+          case "$GITHUB_REF_NAME" in *-*) FLAGS="--prerelease";; esac
+          gh release create "$GITHUB_REF_NAME" dist/* --title "DRAVIX Browser $GITHUB_REF_NAME" --generate-notes $FLAGS
+
+      - name: Remove keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/dravix-release.jks"

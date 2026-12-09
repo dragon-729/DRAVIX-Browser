@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DRAVIX settings (shared by Android and Windows)",
+  "description": "Specification of settings both platforms should honour. Android implements it today (SettingsStore); Windows does not exist yet.",
+  "type": "object",
+  "properties": {
+    "searchEngine": { "enum": ["DUCKDUCKGO", "BRAVE", "GOOGLE", "BING"], "default": "DUCKDUCKGO" },
+    "homeUrl": { "type": "string", "pattern": "^(https?://.*)?$", "default": "" },
+    "theme": { "enum": ["SYSTEM", "LIGHT", "DARK"], "default": "SYSTEM" },
+    "privacy": {
+      "type": "object",
+      "properties": {
+        "cookiePolicy": { "enum": ["ALLOW_ALL", "BLOCK_THIRD_PARTY", "BLOCK_ALL"], "default": "BLOCK_THIRD_PARTY" },
+        "httpsFirst": { "type": "boolean", "default": true },
+        "popupPolicy": { "enum": ["ALLOW_ALL", "BLOCK_UNSOLICITED", "BLOCK_ALL"], "default": "BLOCK_UNSOLICITED" },
+        "blockPermissionRequests": { "type": "boolean", "default": false }
+      }
+    },
+    "protection": {
+      "type": "object",
+      "properties": {
+        "mode": { "enum": ["STANDARD", "STRICT", "CUSTOM"], "default": "STANDARD" },
+        "customCosmetic": { "type": "boolean", "default": true },
+        "customGenericCosmetic": { "type": "boolean", "default": false },
+        "allowlist": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$" } },
+        "userRules": { "type": "string", "maxLength": 200000 },
+        "autoUpdateLists": { "type": "boolean", "default": true }
+      }
+    }
+  }
+}
